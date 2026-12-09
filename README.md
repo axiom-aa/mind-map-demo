@@ -4,7 +4,7 @@
 
 **[Try the interactive demo →](https://austin-aguguo.github.io/mind-map-demo/)** — runs entirely in your browser, with a sample researcher's workspace. No sign-up, nothing sent anywhere.
 
-![The knowledge map](docs/map.png)
+![The knowledge map](map.png)
 
 ## The problem
 
