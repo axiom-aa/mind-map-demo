@@ -2,7 +2,7 @@
 
 **A workspace for understanding what you read — not just collecting it.**
 
-**[Try the interactive demo →](https://austin-aguguo.github.io/mind-map-demo/)** — runs entirely in your browser, with a sample researcher's workspace. No sign-up, nothing sent anywhere.
+**[Try the interactive demo →](https://axiom-aa.github.io/mind-map-demo/)** — runs entirely in your browser, with a sample researcher's workspace. No sign-up, nothing sent anywhere.
 
 ![The knowledge map](map.png)
 
