@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mind Map — interactive demo</title>
+<meta name="description" content="Mind Map — an interactive demo of a knowledge-first workspace: a sample researcher's map of medicine, law, science history, African history and trade policy, with every idea traced to its source. Runs entirely in your browser.">
+<meta name="theme-color" content="#0B0F14">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="fonts.css">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="brand-mark">◈</span> Mind Map</div>
+  <div class="top-actions">
+    <button id="installBtn" class="btn ghost" hidden>Install app</button>
+    <button id="exportBtn" class="btn ghost">Export</button>
+  </div>
+</header>
+
+<nav class="tabs" id="tabs">
+  <button data-view="home" class="active">Home</button>
+  <button data-view="capture">Capture</button>
+  <button data-view="review">Review <span id="reviewCount" class="badge" hidden>0</span></button>
+  <button data-view="library">Library</button>
+  <button data-view="graph">Graph</button>
+  <button data-view="explorations">Explorations</button>
+</nav>
+
+<div id="storageWarn" class="storage-warn" role="alert" hidden></div>
+<main id="app"></main>
+
+<div id="selectionBar" class="selection-bar" hidden>
+  <span class="sel-label">Selected:</span> <span id="selText" class="sel-text"></span>
+  <button data-act="explore" class="btn small">Explore</button>
+  <button data-act="save" class="btn small">Save as object</button>
+  <button data-act="link" class="btn small">Link to object</button>
+  <button data-act="ask" class="btn small">Ask a question</button>
+  <button data-act="close" class="btn small ghost">✕</button>
+</div>
+
+<div id="modal" class="modal" hidden><div class="modal-card" id="modalCard"></div></div>
+<div id="toast" class="toast" hidden></div>
+
+<script>window.MINDMAP_DEMO = true;</script>
+<script src="seed.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

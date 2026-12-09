@@ -1,0 +1,264 @@
+/* OBSERVATORY — Mind Map's design (approved 9 Dec 2026; adopted in the app from v1.9).
+   Chrome stays ink / slate / ivory. Hue is data (object types, relationship
+   families, provenance chips). Gold #E8B84A is reserved for the personal-
+   understanding ring in the SVG map (app.js) and is used for nothing here.
+   Every selector from the Sample C sheet is kept; new selectors are additive. */
+
+/* ---- Fonts: embedded in fonts.css (OFL — see vendor/fonts/LICENCE-*.txt) ---- */
+
+*{box-sizing:border-box}
+:root{--bg:#0b0f14;--card:#141a21;--ink:#ede9dc;--muted:#9aa3ab;--line:#2a323a;--accent:#f2eddf;--accent2:#f2eddf;--ivory:#f2eddf;--gold:#e8b84a;--danger:#c05344;--radius:12px;--font-ui:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--font-serif:"Newsreader",Georgia,"Times New Roman",serif;--font-mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+html{font-family:var(--font-ui);background:var(--bg);color:var(--ink);overflow-x:clip}
+body{margin:0;padding-bottom:96px;overflow-x:clip}
+/* Typography system: serif display, sans UI, mono for small-caps labels */
+h2,h3{font-family:var(--font-serif);font-weight:500;letter-spacing:.01em}
+.chip,.badge,.tour-count{font-family:var(--font-mono)}
+.stats,.stat{font-family:var(--font-mono)}
+.topbar{position:sticky;top:0;z-index:20;display:flex;justify-content:space-between;align-items:center;padding:10px 16px;background:#0e1319;color:var(--ink);border-bottom:1px solid var(--line)}
+.brand{font-family:var(--font-serif);font-weight:600;font-size:1.25rem}.brand-mark{color:var(--accent2)}
+.top-actions{display:flex;gap:8px}
+.tabs{position:sticky;top:50px;z-index:19;display:flex;gap:4px;overflow-x:auto;padding:8px 12px;background:var(--bg);border-bottom:1px solid var(--line)}
+/* This theme is dark. Say so, so scrollbars, form controls and any viewer chrome match instead of flashing light defaults. */
+:root{color-scheme:dark}
+button{color:inherit;font-family:inherit}
+button:focus-visible,.btn:focus-visible,a:focus-visible{outline:2px solid var(--ivory);outline-offset:2px}
+.tabs button{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:7px 14px;cursor:pointer;white-space:nowrap;font-size:.92rem}
+.tabs button.active{background:var(--ivory);color:#10151a;border-color:var(--ivory)}
+.badge{background:var(--danger);color:#fff;border-radius:999px;padding:0 7px;font-size:.78rem;margin-left:4px}
+main{max-width:920px;margin:0 auto;padding:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:16px;margin-bottom:14px}
+.card h2,.card h3{margin-top:0;font-family:var(--font-serif);font-weight:500}
+.btn{background:var(--ivory);color:#10151a;border:none;border-radius:0;clip-path:polygon(8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%,0 8px);padding:9px 16px;cursor:pointer;font-size:.95rem;font-weight:600;min-height:40px}
+.btn.ghost{background:transparent;color:var(--ivory);border:1px solid #46525e}
+.topbar .btn.ghost{color:var(--ink);border-color:var(--line)}
+.btn.small{padding:6px 11px;font-size:.86rem;min-height:36px}
+.btn.danger{background:var(--danger);color:#fff}
+.btn:disabled{opacity:.5}
+input,select,textarea{width:100%;padding:10px;border:1px solid var(--line);border-radius:10px;font:inherit;background:#0b0f14;color:var(--ink);margin-bottom:10px}
+textarea{min-height:110px;resize:vertical}
+label{font-size:.86rem;color:var(--muted);display:block;margin-bottom:4px}
+.row{display:flex;gap:10px;flex-wrap:wrap}.row>*{flex:1;min-width:140px}
+.muted{color:var(--muted)}.small{font-size:.86rem}
+.chip{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:2px 10px;font-size:.78rem;margin:2px 4px 2px 0;background:#1d242c;text-transform:capitalize}
+.list-item{padding:11px 0;border-bottom:1px solid var(--line);cursor:pointer}
+.list-item:last-child{border-bottom:none}
+.list-item:hover .item-title{color:var(--ivory);text-decoration:underline}
+.item-title{font-weight:600}
+.searchbar{font-size:1.05rem;padding:13px}
+.stats{display:flex;gap:10px;flex-wrap:wrap}
+.stat{flex:1;min-width:100px;text-align:center;background:#1d242c;border:1px solid var(--line);border-radius:12px;padding:12px;font-size:.78rem}
+.stat b{display:block;font-size:1.5rem;font-family:var(--font-serif);font-weight:500}
+.source-text{white-space:pre-wrap;font-family:var(--font-serif);font-size:1.12rem;line-height:1.75;background:#10151b;border:1px solid var(--line);border-radius:12px;padding:16px;user-select:text}
+.selection-bar{position:fixed;left:50%;transform:translateX(-50%);bottom:14px;z-index:40;background:rgba(23,29,35,.55);backdrop-filter:blur(14px) saturate(1.3);-webkit-backdrop-filter:blur(14px) saturate(1.3);color:var(--ink);border:1px solid rgba(242,237,223,.16);border-radius:14px;padding:10px 12px;display:flex;gap:7px;align-items:center;flex-wrap:wrap;max-width:94vw;box-shadow:0 10px 30px rgba(0,0,0,.55)}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){.selection-bar{background:#1d242c}.map-zoom{background:#1d242c}}
+.sel-text{max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-style:italic;font-family:var(--font-serif)}
+[hidden]{display:none !important}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.62);z-index:50;display:flex;align-items:center;justify-content:center;padding:16px}
+.modal-card{background:#141a21;border:1px solid var(--line);border-radius:16px;padding:20px;max-width:520px;width:100%;max-height:85vh;overflow:auto}
+.toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:#232b33;color:var(--ink);border:1px solid var(--line);padding:10px 18px;border-radius:999px;z-index:60}
+.proposal{border-left:4px solid var(--accent2)}
+.evidence{font-family:var(--font-serif);font-style:italic;color:var(--muted);border-left:3px solid var(--line);padding-left:10px;margin:8px 0;font-size:1rem;line-height:1.55}
+svg.graph{width:100%;height:auto;background:#10151b;border:1px solid var(--line);border-radius:12px}
+svg.graph text{font-size:12px;fill:var(--ink)}
+svg.graph .node{cursor:pointer}
+.entry{border-left:3px solid var(--accent);padding:6px 0 6px 12px;margin-bottom:10px}
+.entry .kind{font-family:var(--font-mono);font-size:.75rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+a{color:var(--accent)}
+@media (max-width:560px){main{padding:12px}.tabs{top:auto}}
+/* v1.7 QC, harmonised to the Observatory board: relationship classes stay
+   visibly distinct — colour AND border pattern both encode provenance. */
+.chip.rel-explicit{border:1px solid #7cc6a4;color:#7cc6a4;background:transparent}
+.chip.rel-user{border:1px solid #4e7a67;color:#a8cdbb;background:#16241c}
+.chip.rel-inferred{border:1px dashed #e9a15c;color:#e9a15c;background:transparent}
+.chip.rel-contextual{border:1px dotted #9aa3ab;color:#9aa3ab;background:#1a2129;text-transform:none}
+.chip.rel-legacy{border:1px dotted #8a8a8a;color:#8a8a8a;background:transparent;text-transform:none}
+
+/* v1.8 — save-failure warning */
+.storage-warn { background:#8c2f24; color:#fff; padding:10px 16px; font-size:14px; line-height:1.4; position:sticky; top:0; z-index:60; }
+.storage-warn b { color:#fff; }
+
+/* v1.8 — knowledge map */
+body.wide main{max-width:1360px}
+.map-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.map-head h2{margin:0;font-family:var(--font-serif);font-weight:500}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:999px;overflow:hidden}
+.seg button{border:none;background:var(--card);padding:6px 12px;cursor:pointer;font-size:.86rem}
+.seg button.on{background:var(--ivory);color:#10151a}
+.map-stats{margin:8px 0;font-family:var(--font-mono);font-size:.82rem}
+.map-tools{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.map-tools input,.map-tools select{width:auto;margin:0;padding:7px 10px;font-size:.9rem}
+.map-search{flex:1;min-width:180px}
+.map-tools select{max-width:280px}
+.tog{display:inline-flex;align-items:center;gap:5px;margin:0;font-size:.86rem;color:var(--ink);white-space:nowrap}
+.tog input{width:auto;margin:0}
+.map-types{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+.tchip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:#1d242c;border-radius:999px;padding:3px 10px;font-size:.8rem;cursor:pointer;text-transform:capitalize}
+.tchip i,.mp-kind i{display:inline-block;width:10px;height:10px;border-radius:50%}
+/* Observatory: type chips carry an inline glyph instead of a colour dot */
+.glyph-ic{width:14px;height:14px;flex:none;display:inline-block;vertical-align:middle}
+.mp-kind .glyph-ic{width:13px;height:13px}
+.tchip.off{opacity:.4;text-decoration:line-through}
+.map-wrap{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:12px;position:relative}
+.map-canvas{position:relative;border:1px solid var(--line);border-radius:12px;background-color:#0b0f14;background-image:radial-gradient(circle at 50% 42%,rgba(45,140,135,.15),rgba(11,15,20,0) 62%),radial-gradient(rgba(242,237,223,.07) 1px,transparent 1.1px);background-size:auto,22px 22px;overflow:hidden;height:min(72vh,720px)}
+#mapSvg{width:100%;height:100%;display:block;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}
+#mapSvg:active{cursor:grabbing}
+.mnode{cursor:pointer;outline:none}
+.mnode .ns{transform:scale(var(--inv,1))}
+.medge .ah,.medge .elabel{transform:scale(var(--inv,1))}
+.medge .mk{transform:scale(var(--inv,1));pointer-events:none}
+.mnode .nlabel{font-size:11.5px;fill:#e8e6df;paint-order:stroke;stroke:#0b0f14;stroke-width:3.5px;stroke-linejoin:round;pointer-events:none}
+.mnode.source .nlabel,.mnode.exploration .nlabel{font-size:10px;fill:#93a5b3;font-style:italic}
+.mnode .glyph{font-size:12px;font-weight:700;fill:#10151a;pointer-events:none}
+/* Selection is the ivory reticle (a .reticle group app.js adds inside .ns);
+   the old amber shape-stroke is replaced by a quiet ivory stroke. */
+.reticle{display:none}
+.mnode.sel .reticle{display:block}
+.mnode:focus-visible circle,.mnode:focus-visible path,.mnode:focus-visible rect{stroke:#f2eddf;stroke-width:3}
+#mapSvg.far .mnode.tier1 .nlabel,#mapSvg.far .mnode.tier2 .nlabel,#mapSvg.mid .mnode.tier1 .nlabel{display:none}
+#mapSvg.far .mnode.tier3 .nlabel{font-weight:600}
+/* Very-far tier (k<0.3, e.g. after Fit on a large map): only the biggest
+   hubs (tier4, deg>=8) keep labels, so the refined fit stays honest at
+   extreme scales. The has-sel highlight rule below still wins for the
+   selected node's neighbourhood (equal specificity, later in the sheet). */
+#mapSvg.vfar .mnode:not(.tier4) .nlabel{display:none}
+.medge .hit{stroke:transparent;stroke-width:calc(12px * var(--inv,1));cursor:pointer}
+.medge .elabel{font-size:10px;fill:#a7b0b8;opacity:0;pointer-events:none;paint-order:stroke;stroke:#0b0f14;stroke-width:3px}
+.medge:hover .elabel,.medge.hl .elabel{opacity:1}
+.medge.ctx line{opacity:.55}
+/* Dimming (Task 2): only glyph+label (.mn-glyph) fade on non-highlighted
+   nodes — the gold ring (.mn-ring), claim status (.mn-status) and selection
+   reticle (.mn-sel) stay at full opacity, with no glow or filter added. */
+#mapSvg.has-sel .mnode:not(.hl) .mn-glyph{opacity:.18}
+#mapSvg.has-sel .medge:not(.hl){opacity:.08}
+#mapSvg.has-sel .mnode.hl .nlabel{display:block}
+/* Selection never recolours semantic glyph fills/strokes: the ivory stroke
+   applies only inside the reticle group itself. */
+.mnode.sel .mn-sel path{stroke:#f2eddf;stroke-width:2}
+.medge.hl line:not(.hit){stroke-width:3}
+/* Glass dock: floats over the map; glass is for floating controls only */
+.map-zoom{position:absolute;bottom:16px;left:50%;transform:translateX(-50%);right:auto;top:auto;z-index:6;display:flex;flex-direction:row;gap:4px;background:rgba(23,29,35,.55);backdrop-filter:blur(14px) saturate(1.3);-webkit-backdrop-filter:blur(14px) saturate(1.3);border:1px solid rgba(242,237,223,.16);border-radius:999px;padding:6px;box-shadow:0 10px 30px rgba(0,0,0,.45)}
+.map-zoom button{width:44px;height:44px;border-radius:50%;border:1px solid transparent;background:transparent;color:var(--ink);font-size:20px;cursor:pointer;transition:transform .18s ease,background .18s ease}
+.map-zoom button:hover{transform:scale(1.12);background:rgba(242,237,223,.1)}
+.map-panel{border:1px solid var(--line);border-radius:12px;padding:14px;background:#141a21;overflow-y:auto;height:min(72vh,720px);font-size:.92rem}
+/* Inspector sheet chrome (Task 3): hidden on desktop, where the panel is a
+   side rail; the mobile media query below turns it into the sheet header. */
+.sheet-bar{display:none}
+.sheet-body{display:block}
+.map-panel h3{margin:4px 0 8px;font-size:1.3rem;line-height:1.35;font-family:var(--font-serif);font-weight:500}
+.map-panel a{color:var(--accent)}
+.mp-kind{font-family:var(--font-mono);font-size:.75rem;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);display:flex;align-items:center;gap:6px}
+.mp-sec{margin-top:12px;border-top:1px solid var(--line);padding-top:8px}
+.mp-h{font-family:var(--font-mono);font-size:.75rem;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin-bottom:4px}
+.mp-sec p{margin:4px 0 8px}
+.mp-rel{font-style:italic;color:#9aa3ab;font-weight:400}
+.mp-conn{margin:3px 0;font-size:.88rem}
+.mp-claim{background:#2a1d1a;border:1px solid #54302a;border-radius:10px;padding:8px 10px;font-size:.86rem;margin:8px 0}
+.mp-entry{background:#1e262e;border-radius:10px;padding:8px 10px;font-size:.88rem;margin:8px 0}
+.mp-entry .kind{font-family:var(--font-mono);font-size:.72rem;text-transform:uppercase;color:#b79ce0}
+.mp-actions{margin-top:12px}
+.mp-empty b{display:block;margin-bottom:6px}
+.map-legend{margin-top:12px}
+.map-legend summary{cursor:pointer;font-weight:600;font-size:.92rem}
+.legend-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;font-size:.84rem;line-height:1.9;margin-top:8px;font-family:var(--font-mono)}
+.legend-grid svg{vertical-align:middle;margin-right:4px}
+
+/* Desktop ≥821px: slim top strip + fixed left rail nav */
+@media (min-width:821px){
+  body{padding-left:76px}
+  body.no-rail{padding-left:0}   /* pages without the tab rail (admin) */
+  /* Desktop graph height (Task 4b): the whole-map view fills the viewport
+     exactly — a flex column sized 100dvh, so the topbar and demo banner take
+     their real heights (no guessed chrome constants) and the map wrap gets
+     everything that remains. No page-level scrolling is needed to reach the
+     command dock. The inspector keeps its own independent scroll. */
+  body.wide{height:100dvh;padding-bottom:0;display:flex;flex-direction:column;overflow:hidden}
+  body.wide main{flex:1;min-height:0;width:100%;display:flex;flex-direction:column}
+  body.wide .map-card{flex:1;min-height:0;display:flex;flex-direction:column;margin-bottom:0}
+  body.wide .map-wrap{flex:1;min-height:0}
+  body.wide .map-canvas,body.wide .map-panel{height:auto;max-height:none}
+  body.wide .map-legend{flex:none;max-height:24vh;overflow-y:auto}
+  .topbar{padding:8px 16px}
+  .tabs{position:fixed;left:0;top:0;bottom:0;width:76px;flex-direction:column;align-items:stretch;gap:6px;overflow:visible;padding:14px 0;border-bottom:none;border-right:1px solid var(--line);background:#0e1319;z-index:25}
+  .tabs button{border:1px solid transparent;border-left:3px solid transparent;background:transparent;border-radius:0 10px 10px 0;margin-right:8px;padding:11px 4px;font-size:.68rem;text-align:center;white-space:normal;line-height:1.25;color:var(--muted)}
+  .tabs button.active{background:#1d242c;color:var(--ivory);border-color:transparent;border-left:3px solid var(--ivory)}
+  .tabs .badge{display:inline-block;margin:2px 0 0}
+}
+/* Short landscape / short desktop windows (e.g. 844x390 phones in landscape,
+   split-screen): at >=821px wide the 100dvh/no-scroll graph layout above
+   lets the header + banner + in-card chrome (measured ~340px at 844px wide:
+   topbar 57 + wrapped banner 81 + card head/stats/tools/types ~205) consume
+   the whole viewport, flex-squeezing .map-wrap to 0. In this band only, give
+   the map a fixed sane height and let the page scroll vertically again so
+   the inspector stays reachable. Heights >=521px are untouched. */
+@media (min-width:821px) and (max-height:520px){
+  body.wide{height:auto;min-height:100dvh;overflow:visible}
+  body.wide .map-wrap{flex:none;min-height:300px}
+  body.wide .map-canvas,body.wide .map-panel{height:300px}
+}
+@media (max-width:820px){
+  body{padding-bottom:84px}
+  .tabs{position:fixed;left:0;right:0;bottom:0;top:auto;flex-direction:row;justify-content:space-between;gap:2px;overflow:hidden;padding:6px 4px calc(6px + env(safe-area-inset-bottom,0px));background:#0e1319;border-bottom:none;border-top:1px solid var(--line);z-index:30}
+  .tabs button{flex:1 1 0;min-width:0;border:1px solid transparent;background:transparent;border-radius:8px;padding:8px 1px;font-size:.66rem;text-align:center;white-space:nowrap;color:var(--muted)}
+  .tabs button.active{background:#1d242c;color:var(--ivory);border-color:transparent}
+  .tabs .badge{padding:0 5px;font-size:.68rem;margin-left:2px}
+  .toast{bottom:96px}
+  .selection-bar{bottom:92px}
+  .map-wrap{grid-template-columns:1fr}
+  .map-canvas{height:62vh}
+  /* Selected-object panel becomes a three-state bottom sheet (Task 3) over
+     the map wrap. It is positioned inside .map-wrap (not fixed), and body
+     keeps padding-bottom:84px for the fixed bottom tab nav, so the sheet
+     always sits above the tab bar and can never cover it. The command dock
+     (.map-zoom, z-index:6 inside the canvas) rides directly above the
+     sheet — see the dock rules after the sheet states below — and hides
+     while the sheet is open. The sheet header (with the chevron) is the
+     sheet's top strip, visible in all three states. Transitions are
+     disabled under prefers-reduced-motion by the global rule at the end
+     of this sheet. */
+  .map-panel{position:absolute;left:0;right:0;bottom:0;height:auto;max-height:42%;border-radius:16px 16px 0 0;box-shadow:0 -12px 32px rgba(0,0,0,.55);z-index:5;display:flex;flex-direction:column;padding:0;overflow:hidden;transition:height .25s ease,max-height .25s ease}
+  .map-panel[data-sheet="collapsed"]{height:52px;max-height:52px}
+  .map-panel[data-sheet="mid"]{height:44%;max-height:44%}
+  .map-panel[data-sheet="open"]{height:88%;max-height:88%}
+  /* Zoom dock vs sheet: sheetApply mirrors the state onto .map-wrap
+     (data-sheet), and the dock — positioned against .map-canvas, whose
+     height equals the wrap's on mobile — parks 12px above the sheet's top
+     edge in collapsed (52px sheet) and mid (44% sheet) states. While the
+     sheet is open, or dockSync() tucks it because the exposed graph area
+     is too short, the dock is hidden and inert; it returns automatically
+     when the sheet drops back. Desktop placement is untouched. */
+  .map-zoom{transition:bottom .25s ease,opacity .18s ease,visibility .18s ease}
+  .map-wrap[data-sheet="collapsed"] .map-zoom{bottom:64px}
+  .map-wrap[data-sheet="mid"] .map-zoom{bottom:calc(44% + 12px)}
+  .map-wrap[data-sheet="open"] .map-zoom,.map-zoom.dock-tucked{opacity:0;visibility:hidden;pointer-events:none}
+  .sheet-bar{display:flex;align-items:center;gap:8px;flex:none;height:52px;min-height:52px;padding:6px 8px 6px 14px;cursor:grab;touch-action:none;border-bottom:1px solid var(--line);position:relative}
+  .sheet-grab{position:absolute;top:5px;left:50%;transform:translateX(-50%);width:38px;height:4px;border-radius:999px;background:#46525e}
+  .sheet-title{display:flex;align-items:center;gap:6px;flex:1;min-width:0;margin-top:6px}
+  .sheet-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;font-size:.92rem}
+  .sheet-toggle{flex:none;width:40px;height:40px;border-radius:50%;border:1px solid var(--line);background:#1d242c;color:var(--ink);font-size:1.05rem;cursor:pointer;margin-top:6px}
+  .sheet-body{flex:1;min-height:0;overflow-y:auto;padding:12px 14px 14px}
+  .map-panel[data-sheet="collapsed"] .sheet-body{overflow:hidden}
+  .map-types{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
+  .map-types::-webkit-scrollbar{display:none}
+  .tchip{flex:none}
+}
+
+/* v1.8 — demo banner and guided tour */
+.demo-banner{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;background:#1a2129;color:var(--ink);padding:8px 16px;font-size:14px;border-bottom:1px solid var(--line)}
+.demo-actions{display:flex;gap:8px}
+.demo-banner .btn.ghost{border-color:#46525e;color:var(--ivory)}
+.tour-card{position:fixed;z-index:80;width:min(360px,calc(100vw - 24px));background:#141a21;border:2px solid var(--ivory);border-radius:14px;padding:14px 16px;box-shadow:0 14px 40px rgba(0,0,0,.55);font-size:.93rem;line-height:1.45}
+.tour-card h3{margin:2px 0 6px;font-size:1.2rem;font-family:var(--font-serif);font-weight:500}
+.tour-card p{margin:0 0 12px}
+.tour-card.sheet{left:12px!important;right:12px;bottom:12px;top:auto!important;width:auto;max-width:560px;margin:0 auto}
+.tour-card.sheet.sheet-top{top:58px!important;bottom:auto}
+.tour-count{font-size:.72rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+.tour-btns{display:flex;justify-content:space-between;gap:8px}
+.tour-btns span{display:flex;gap:8px}
+.tour-hl{outline:3px solid #f2eddf!important;outline-offset:3px;border-radius:10px}
+
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{transition:none !important;animation:none !important;scroll-behavior:auto !important}
+  .map-zoom button:hover{transform:none}
+}
+/* v1.9: the file picker button follows the theme instead of the browser's light default */
+input[type=file]::file-selector-button{background:#1d242c;color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:5px 12px;margin-right:10px;font-family:inherit;cursor:pointer}

@@ -1,0 +1,30 @@
+{
+  "background_color": "#0B0F14",
+  "description": "A knowledge-first personal intellectual workspace.",
+  "display": "standalone",
+  "icons": [
+    {
+      "purpose": "any maskable",
+      "sizes": "192x192",
+      "src": "icon-192.png",
+      "type": "image/png"
+    },
+    {
+      "purpose": "any maskable",
+      "sizes": "512x512",
+      "src": "icon-512.png",
+      "type": "image/png"
+    },
+    {
+      "purpose": "any",
+      "sizes": "any",
+      "src": "icon.svg",
+      "type": "image/svg+xml"
+    }
+  ],
+  "name": "Mind Map — demo",
+  "scope": "./",
+  "short_name": "Mind Map demo",
+  "start_url": "./index.html",
+  "theme_color": "#0B0F14"
+}
