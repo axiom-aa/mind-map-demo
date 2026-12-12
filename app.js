@@ -1,5 +1,5 @@
 'use strict';
-const APP_VERSION = '1.9.0';
+const APP_VERSION = '1.10.0';
 /* Mind Map — local-first PWA.
    Data model shaped for collaboration later: every record carries
    id, workspace_id, created_by, created_at, updated_at. See ../SPEC.md */
@@ -8,8 +8,16 @@ const APP_VERSION = '1.9.0';
    mode nothing ever leaves the browser: sync and AI suggestions are switched
    off in code, and the demo keeps its data under its own names so it can never
    touch a real workspace. */
+/* v1.10: the demo has two workspaces — the visitor's own map (starts empty) and
+   the sample map — kept under separate names and switched from the banner. AI
+   suggestions in the demo are optional: only when window.DEMO_AI_URL is set,
+   only after the visitor agrees, and through a relay that holds the key. The
+   answers are checked in the browser with the server's own rules (mm-validate.js,
+   generated from server/extract.js). Sync stays off. */
 const DEMO = typeof window !== 'undefined' && !!window.MINDMAP_DEMO;
-const LS_KEY = DEMO ? 'mindmap.observatory.v1' : 'mindmap.v1';
+const DEMO_SAMPLE_KEY = 'mindmap.observatory.v1', DEMO_OWN_KEY = 'mindmap.observatory.own.v1';
+function demoWs(){ return lsGet('mindmap.observatory.ws') === 'own' ? 'own' : 'sample'; }
+let LS_KEY = DEMO ? DEMO_SAMPLE_KEY : 'mindmap.v1';
 const REL_TYPES = ['supports','challenges','contradicts','explains','part-of','example-of','influences','derived-from','contributes-to','depends-on','joint-venture-partner','owned-by','operates-in','mining-operations-in','party-to','resulted-from','associated-with'];
 const OBJ_TYPES = ['concept','entity','group','place','claim','argument','question','event','document','work','method','custom'];
 // work = a creative or published work: book, game, film, series, article, album.
@@ -30,7 +38,7 @@ function fmtDate(iso){ try { return new Date(iso).toLocaleDateString('en-GB',{da
    A failed save is never silent: a warning bar stays up until a save succeeds.
    Without IndexedDB (old browsers, test harnesses) it falls back to
    localStorage exactly as before. */
-const BIG_KEYS = DEMO ? [LS_KEY] : [LS_KEY, 'mindmap.syncBase', 'mindmap.preSyncBackup'];
+const BIG_KEYS = DEMO ? [DEMO_SAMPLE_KEY, DEMO_OWN_KEY] : [LS_KEY, 'mindmap.syncBase', 'mindmap.preSyncBackup'];
 const store = { mode: 'localStorage', db: null, cache: {}, writing: {}, again: {}, failed: false, migrated: false };
 function idbAvailable(){ try { return typeof indexedDB !== 'undefined' && !!indexedDB && typeof indexedDB.open === 'function'; } catch(e){ return false; } }
 function idbOpen(){
@@ -92,6 +100,10 @@ async function persistKey(k){
   } finally { store.writing[k] = false; }
 }
 // Wipe the stored workspace (used by the demo's Reset button).
+async function storageClearKey(k){
+  store.cache[k] = null; try { localStorage.removeItem(k); } catch(e){}
+  if (store.mode === 'idb') { try { await idbReq('readwrite', st => st.delete(k)); } catch(e){} }
+}
 async function storageClearAll(){
   for (const k of BIG_KEYS) { store.cache[k] = null; try { localStorage.removeItem(k); } catch(e){} }
   if (store.mode === 'idb') { for (const k of BIG_KEYS) { try { await idbReq('readwrite', st => st.delete(k)); } catch(e){} } }
@@ -125,9 +137,10 @@ function deviceId(){
 function load(){
   try { const raw = bigGet(LS_KEY); if (raw) { const s = JSON.parse(raw);
     // Demo: a visitor's saved copy of an older sample workspace is replaced when the sample is updated.
-    if (DEMO && window.DEMO_SEED && s && s.seed_version !== window.DEMO_SEED.seed_version) { store.seedReplaced = true; throw new Error('newer sample'); }
+    if (DEMO && LS_KEY === DEMO_SAMPLE_KEY && window.DEMO_SEED && s && s.seed_version !== window.DEMO_SEED.seed_version) { store.seedReplaced = true; throw new Error('newer sample'); }
     if (s && s.version === 1) { if (!s.sync_meta) s.sync_meta = { updated_at: now(), device_id: deviceId() }; return s; } } } catch(e){}
-  if (DEMO && window.DEMO_SEED) { try { return JSON.parse(JSON.stringify(window.DEMO_SEED)); } catch(e){} }
+  if (DEMO && LS_KEY === DEMO_SAMPLE_KEY && window.DEMO_SEED) { try { return JSON.parse(JSON.stringify(window.DEMO_SEED)); } catch(e){} }
+  if (DEMO) { const b = blankState(); b.workspace.name = 'My map'; return b; }
   return blankState();
 }
 let applyingRemote = false;
@@ -780,7 +793,7 @@ function suggestionsToProposals(source, r){
   return props;
 }
 async function suggestFor(source){
-  if (DEMO) throw Object.assign(new Error('AI suggestions run on the owner’s private server, so they are switched off in this public demo. The offline rule-based suggestions still work — try them to see the Review Queue.'), { code:'demo_disabled' });
+  if (DEMO) return demoSuggestFor(source);
   const c = syncConfig();
   if (!c.url || !c.token) throw Object.assign(new Error('AI suggestions run on your Mind Map server, and this device is not connected to it yet (Sync settings).'), { code:'no_server' });
   const existing = [];
@@ -832,7 +845,7 @@ function go(v, params){
   if (params && params.graphId) { graphFocusId = params.graphId; mapView.sel = params.graphId; mapView.centreNext = true; }
   syncTabs(); render(); window.scrollTo(0,0);
 }
-function toast(msg){ const t = document.getElementById('toast'); t.textContent = msg; t.hidden = false; setTimeout(() => t.hidden = true, 2400); }
+function toast(msg){ const t = document.getElementById('toast'); clearTimeout(toastAction.timer); t.classList.remove('has-action'); t.textContent = msg; t.hidden = false; clearTimeout(toast.timer); toast.timer = setTimeout(() => t.hidden = true, 2400); }
 function updateReviewBadge(){
   const n = state.proposals.filter(p => p.status === 'pending').length;
   const el = document.getElementById('reviewCount'); el.hidden = n === 0; el.textContent = n;
@@ -840,6 +853,7 @@ function updateReviewBadge(){
 function render(){
   if (!state) return;
   updateReviewBadge();
+  if (DEMO) publicSafetyBar();
   document.body.classList.toggle('wide', view === 'graph' && mapView.mode === 'map');
   if (view === 'home') renderHome();
   else if (view === 'capture') renderCapture();
@@ -913,11 +927,50 @@ function renderHome(){
   showStorageInfo();
 }
 function demoAboutCard(){
-  return `<div class="card"><h3>About this demo</h3>
-    <p class="muted small">A public portfolio demo of Mind Map, running entirely in your browser with <b>sample data only</b>. Nothing you do here is sent anywhere.</p>
-    <p class="muted small"><b>Switched off in the demo:</b> sync between devices and AI suggestions — in the owner's own copy both run through a private server. The offline, rule-based suggestions still work if you capture a new source, so you can try the Review Queue.</p>
-    <p class="muted small">Changes are kept in this browser only. “Reset demo” in the banner restores the original sample workspace.</p>
-    <p><button class="btn small" onclick="startTour()">Take the 2-minute tour</button></p></div>`;
+  return `${demoWs() === 'own' ? publicSafetyCard() : ''}<div class="card"><h3>How Mind Map works here</h3>
+    <p class="muted small">Mind Map runs in your browser. It has two maps, switched from the bar at the top: <b>My map</b>, for your own notes, articles, AI chats and PDFs, and the <b>Example map</b>, a researcher's finished map to explore.</p>
+    <p class="muted small">${DEMO_AI ? '<b>Nothing you add is sent anywhere unless you ask for AI suggestions.</b> Then the document goes to Anthropic (Claude), which does not use it for training, and the answers are checked against your document here in your browser. Everyone has a few AI runs a day; when AI is not available, free rule-based suggestions are used instead.' : 'Nothing you add is sent anywhere. Suggestions come from free rule-based extraction, which runs in your browser.'}</p>
+    <p class="muted small">Your maps are kept in this browser on this device — there is no account or sync between devices yet. “Reset” in the bar clears the map you are on (the example map goes back to how it was).</p>
+    <p><button class="btn small" onclick="demoStartTour()">Take the 2-minute tour</button> <button class="btn small ghost" onclick="demoSwitch('own', 'capture')">Add a document to my map</button>${demoVideoUrl() ? ' <button class="btn small ghost" onclick="demoPlayVideo()">Watch the video</button>' : ''}</p></div>`;
+}
+/* ---------- Keeping your map safe (v1.10, public version; no account yet) ----------
+   The map lives only in this browser. Installing the app protects it from browsers
+   that clear site data (Safari clears sites that are not on the home screen after
+   7 days without a visit), and a backup file protects it from everything else.
+   A reminder appears once a fair amount of new work has no backup. */
+const SAFETY_KEY = 'mindmap.observatory.backup';
+function publicItems(){ return state ? state.objects.length + state.sources.length : 0; }
+function publicBackupInfo(){ try { return JSON.parse(lsGet(SAFETY_KEY) || 'null') || { at: null, items: 0, snooze: 0 }; } catch (e) { return { at: null, items: 0, snooze: 0 }; } }
+function publicBackupDone(){ if (demoWs() !== 'own') return; try { localStorage.setItem(SAFETY_KEY, JSON.stringify({ at: now(), items: publicItems(), snooze: 0 })); } catch (e) {} publicSafetyBar(); }
+function isInstalled(){ try { return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true; } catch (e) { return false; } }
+function isApple(){ return /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); }
+function installHint(){
+  if (isInstalled()) return '<b>Installed.</b> Your browser keeps an installed app\'s data.';
+  if (isApple()) return 'Install it: in Safari, tap <b>Share</b>, then <b>Add to Home Screen</b>. Safari can clear a website\'s data after 7 days without a visit; an app on your home screen is kept.';
+  return deferredPrompt ? 'Install it with <b>Install app</b> at the top, so it opens like an app and its data is kept.' : 'Install it from your browser\'s menu (<b>Install app</b> or <b>Add to Home screen</b>), so it opens like an app and its data is kept.';
+}
+function publicSafetyCard(){
+  const info = publicBackupInfo(), n = publicItems();
+  return `<div class="card"><h3>Keep your map safe</h3>
+    <p class="muted small">Your map is stored only in this browser on this device. Two things keep it safe:</p>
+    <p class="small">1. ${installHint()}</p>
+    <p class="small">2. Download a backup now and then. ${info.at ? 'Last backup: ' + esc(fmtDate(info.at)) + (n > info.items ? ' — ' + (n - info.items) + ' new item' + (n - info.items === 1 ? '' : 's') + ' since.' : ' — up to date.') : n ? 'You have no backup yet.' : ''} You can restore a backup under “Your data” below.</p>
+    <p><button class="btn small" onclick="exportJSON()">Download a backup</button></p></div>`;
+}
+function publicSafetyBar(){
+  let bar = document.getElementById('safetyBar');
+  const info = publicBackupInfo(), n = publicItems(), fresh = n - (info.items || 0);
+  const show = DEMO && demoWs() === 'own' && n >= 5 && fresh >= (info.at ? 10 : 5) && Date.now() > (info.snooze || 0);
+  if (!show) { if (bar) bar.hidden = true; return; }
+  if (!bar) { bar = document.createElement('div'); bar.id = 'safetyBar'; bar.className = 'safety-bar'; const ref = document.getElementById('demoBanner') || document.getElementById('tabs'); ref.parentNode.insertBefore(bar, ref === document.getElementById('tabs') ? ref : ref.nextSibling); }
+  bar.hidden = false;
+  bar.innerHTML = `<span><b>${info.at ? fresh + ' new items since your last backup.' : 'Your map is only in this browser.'}</b> ${isInstalled() ? 'Download a backup to keep it safe.' : 'Install Mind Map and download a backup to keep it safe.'}</span>
+    <span class="row"><button class="btn small" id="sbBackup" type="button">Download backup</button>${isInstalled() ? '' : '<button class="btn small ghost" id="sbHow" type="button">How to install</button>'}<button class="btn small ghost" id="sbLater" type="button">Later</button></span>`;
+  document.getElementById('sbBackup').addEventListener('click', exportJSON);
+  const how = document.getElementById('sbHow'); if (how) how.addEventListener('click', () => { modalHTML(`<h3 style="margin-top:0">Install Mind Map</h3><p>${installHint()}</p><div class="row">${deferredPrompt ? '<button class="btn" id="sbInstall">Install now</button>' : ''}<button class="btn ghost" id="sbClose">Close</button></div>`);
+    document.getElementById('sbClose').addEventListener('click', closeModal);
+    const ib = document.getElementById('sbInstall'); if (ib) ib.addEventListener('click', async () => { closeModal(); deferredPrompt.prompt(); try { await deferredPrompt.userChoice; } catch (e) {} deferredPrompt = null; publicSafetyBar(); }); });
+  document.getElementById('sbLater').addEventListener('click', () => { const i = publicBackupInfo(); i.snooze = Date.now() + 24 * 3600 * 1000; try { localStorage.setItem(SAFETY_KEY, JSON.stringify(i)); } catch (e) {} bar.hidden = true; });
 }
 async function showStorageInfo(){
   const el = document.getElementById('storageInfo'); if (!el) return;
@@ -961,7 +1014,9 @@ async function loadAiCard(){
 }
 
 function renderCapture(){
-  app.innerHTML = `
+  app.innerHTML = `${DEMO && demoArticles().length ? `<div class="card"><h3>Nothing to hand? Try a sample article</h3>
+    <p class="muted small">Two short articles written for Mind Map. Add the first, then the second — it mentions some of the same people and things, so you can see links form between documents.</p>
+    <div class="row">${demoArticles().map((a, i) => `<button class="btn small ghost" data-article="${i}">${esc(a.label || a.title)}</button>`).join('')}</div></div>` : ''}
   <div class="card"><h2>Capture a source</h2>
     <p class="muted small">The original is preserved exactly as pasted/imported. Extraction only ever <em>proposes</em> objects and links.</p>
     <label>Title</label><input id="capTitle" placeholder="e.g. Immigration in the UK — ChatGPT chat">
@@ -972,7 +1027,7 @@ function renderCapture(){
     <label>…or import a file (PDF, .txt, .md, or a ChatGPT conversations.json export)</label>
     <input type="file" id="capFile" accept=".pdf,application/pdf,.txt,.md,.json">
     <p class="muted small" id="capFileStatus" hidden></p>
-    <label class="small" style="display:block;margin:8px 0"><input type="checkbox" id="capSuggest" style="width:auto"> Also suggest objects now (AI on your server)</label>
+    <label class="small" style="display:block;margin:8px 0"><input type="checkbox" id="capSuggest" style="width:auto"${DEMO ? ' checked' : ''}> ${DEMO ? 'Also suggest objects now' : 'Also suggest objects now (AI on your server)'}</label>
     <button class="btn" id="capSave">Save source</button>
   </div>
   <div class="card"><h3>Create a knowledge object manually</h3>
@@ -980,6 +1035,7 @@ function renderCapture(){
     <button class="btn ghost" id="objCreate">Create object</button>
   </div>`;
   let capImport = null;   // details of an imported PDF, kept on the source when saved
+  app.querySelectorAll('[data-article]').forEach(b => b.addEventListener('click', () => { demoFillArticle(+b.dataset.article); capImport = null; }));
   document.getElementById('capFile').addEventListener('change', async e => {
     const f = e.target.files[0]; if (!f) return;
     // Text left by a previously imported PDF must not be mistaken for this file's.
@@ -1139,7 +1195,7 @@ function parseChatGPTExport(text, filename){
 function renderReview(){
   const pending = state.proposals.filter(p => p.status === 'pending');
   const unprocessed = state.sources.filter(s => !hasBeenSuggested(s));
-  const batchHTML = unprocessed.length ? `<div class="row" style="margin-top:8px"><button class="btn small ghost" id="batchSuggest"${suggestBusy ? ' disabled' : ''}>Suggest for ${unprocessed.length} source(s) not yet looked at</button><span class="muted small" id="batchStatus"></span></div>` : '';
+  const batchHTML = unprocessed.length && !DEMO ? `<div class="row" style="margin-top:8px"><button class="btn small ghost" id="batchSuggest"${suggestBusy ? ' disabled' : ''}>Suggest for ${unprocessed.length} source(s) not yet looked at</button><span class="muted small" id="batchStatus"></span></div>` : '';
   if (!pending.length) { app.innerHTML = `<div class="card"><h2>Review Queue</h2><p class="muted">Nothing waiting. Suggestions appear here only when you ask for them — use “Suggest objects” on a source.</p>${batchHTML}</div>`; wireBatch(unprocessed); return; }
   app.innerHTML = `<div class="card"><h2>Review Queue</h2>
     <p class="muted small">Suggestions propose — you decide. Accepting a link whose objects don't exist yet creates them.</p>
@@ -1160,7 +1216,12 @@ function renderReview(){
         <button class="btn small ghost" onclick="decideProposal('${p.id}', false)">Reject</button></div></div>`;
     }).join('')}`;
   wireBatch(unprocessed);
-  document.getElementById('acceptAll').addEventListener('click', () => { pending.forEach(p => applyProposal(p)); save(); render(); toast('All proposals accepted'); });
+  document.getElementById('acceptAll').addEventListener('click', () => {
+    pending.forEach(p => applyProposal(p)); save();
+    const srcs = [...new Set(pending.map(p => p.source_id).filter(Boolean))];
+    if (srcs.length === 1 && getSource(srcs[0])) showDocumentOnMap(srcs[0], 'All suggestions accepted');
+    else { render(); toast('All proposals accepted'); }
+  });
   document.getElementById('rejectAll').addEventListener('click', () => { pending.forEach(p => { p.status = 'rejected'; p.updated_at = now(); }); save(); render(); });
 }
 function wireBatch(list){
@@ -1196,7 +1257,10 @@ function applyProposal(p){
 function decideProposal(id, accept){
   const p = state.proposals.find(x => x.id === id); if (!p) return;
   if (accept) applyProposal(p); else { p.status = 'rejected'; p.updated_at = now(); }
-  save(); render();
+  save();
+  // The last suggestion decided: show what came from that source on the map.
+  if (accept && p.source_id && getSource(p.source_id) && !state.proposals.some(x => x.status === 'pending')) { showDocumentOnMap(p.source_id, 'Review done'); return; }
+  render();
 }
 
 function renderLibrary(){
@@ -1277,7 +1341,7 @@ function renderObjectPage(){
     <button class="btn small ghost" id="saveStance">Save stance</button>
   </div>
   <div class="card"><h3>Connections</h3>
-    ${rels.length ? rels.map(n => { const other = getObject(n.other); return other ? `<div class="list-item" onclick="go('object',{objectId:'${other.id}'})"><span class="item-title">${esc(other.name)}</span> <span class="chip">${esc(n.type)}</span> ${relClassChip(n.rel)} <span class="muted small">${n.dir === 'out' ? '→' : '←'}</span>${n.rel.reason ? `<div class="muted small">${esc(n.rel.reason)}</div>` : ''}${n.rel.promoted ? `<div class="muted small">Promoted by you from a source-context association on ${esc(fmtDate(n.rel.promoted.at))}.</div>` : ''}${n.rel.evidence ? `<div class="evidence">“${esc(n.rel.evidence)}”</div>` : ''}</div>` : ''; }).join('') : '<p class="muted">No connections yet.</p>'}
+    ${rels.length ? rels.map(n => { const other = getObject(n.other); return other ? `<div class="list-item" onclick="go('object',{objectId:'${other.id}'})"><span class="item-title">${esc(other.name)}</span> <span class="chip">${esc(n.type)}</span> ${relClassChip(n.rel)} <span class="muted small">${n.dir === 'out' ? '→' : '←'}</span>${n.rel.reason ? `<div class="muted small">${esc(n.rel.reason)}</div>` : ''}${n.rel.promoted ? `<div class="muted small">Promoted by you from a source-context association on ${esc(fmtDate(n.rel.promoted.at))}.</div>` : ''}${n.rel.evidence ? `<div class="evidence">“${esc(n.rel.evidence)}”</div>` : ''}<button class="btn small ghost conn-remove" data-unlink="${esc(n.rel.id)}" title="Remove this link">Remove</button></div>` : ''; }).join('') : '<p class="muted">No connections yet.</p>'}
     <h4>Add a connection</h4>
     <div class="row"><select id="relTo">${state.objects.filter(x => x.id !== o.id).map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select>
     <select id="relType">${REL_TYPES.map(t => `<option>${t}</option>`).join('')}</select></div>
@@ -1315,6 +1379,7 @@ function renderObjectPage(){
     o.synthesis.current = t; o.status = 'developed'; o.as_of = now().slice(0,10); touch(o); save(); render(); toast('Synthesis saved');
   });
   document.getElementById('saveStance').addEventListener('click', () => { o.stance = document.getElementById('stanceText').value; touch(o); save(); toast('Stance saved'); });
+  app.querySelectorAll('.conn-remove[data-unlink]').forEach(bt => bt.addEventListener('click', ev => { ev.stopPropagation(); removeRelationship(bt.dataset.unlink); }));
   document.getElementById('addRel').addEventListener('click', () => {
     const to = document.getElementById('relTo').value; if (!to) { toast('No other object to link to yet'); return; }
     createRelationship(o.id, to, document.getElementById('relType').value, document.getElementById('relEvidence').value.trim(), { relation_class:'user', basis:'user' });
@@ -1380,7 +1445,11 @@ async function runSuggest(s){
     toast(r.proposals + ' suggestion(s) in the Review Queue' + (r.dropped ? ' · ' + r.dropped + ' discarded (quote not in source)' : ''));
     go('review');
   } catch (e) {
-    suggestBusy = null; suggestError[s.id] = e.message; refreshSuggestArea(s);
+    suggestBusy = null;
+    // Demo: when AI isn't available (not switched on, declined, daily limit, budget used up),
+    // fall back to the free rules at once, and say why.
+    if (DEMO && e.fallback) { const n = suggestOffline(s); toast(e.message + ' ' + n + ' rule-based suggestion(s) in the Review Queue.'); go('review'); return; }
+    suggestError[s.id] = e.message; refreshSuggestArea(s);
   }
 }
 function refreshSuggestArea(s){
@@ -1395,7 +1464,7 @@ function renderSourcePage(){
     <div class="muted small">${esc(s.platform)} · original date ${esc(s.original_date || '—')} · captured ${fmtDate(s.created_at)}</div>
     ${s.file_type === 'pdf' ? `<div class="muted small">Imported from PDF: ${esc(s.file_name || '')} · ${s.pages || '?'} page${s.pages === 1 ? '' : 's'}. The text was extracted on this device; line breaks were rejoined into paragraphs and “[Page N]” markers added — the wording itself is unchanged.</div>` : ''}
     <p class="muted small">Tip: select any word, phrase or paragraph in the original below to branch from it.</p>
-    ${linked.length ? `<h3>Linked objects</h3>` + linked.map(o => `<span class="chip" style="cursor:pointer" onclick="go('object',{objectId:'${o.id}'})">${esc(o.name)}</span>`).join('') : ''}
+    ${linked.length ? `<h3>Linked objects</h3>` + linked.map(o => `<span class="chip" style="cursor:pointer" onclick="go('object',{objectId:'${o.id}'})">${esc(o.name)}</span>`).join('') + `<p style="margin:8px 0 0"><button class="btn small ghost" onclick="showDocumentOnMap('${s.id}')">Show this source on the map</button></p>` : ''}
     <h3>Original — preserved verbatim</h3>
     <div class="source-text" id="sourceText">${esc(s.raw_text)}</div>
     <div id="suggestArea" style="margin-top:12px">${suggestAreaHTML(s)}</div>
@@ -1577,7 +1646,28 @@ function markerPath(type, colour){
   }
 }
 const MAP_MAX = 400;
-const mapView = { mode:'map', layers:{ sources:false, explorations:true, contextual:false }, hidden:{}, sourceFilter:'', sel:null, t:{ x:0, y:0, k:1 }, fitted:false };
+const mapView = { mode:'map', layers:{ sources:false, explorations:true, contextual:false }, hidden:{}, sourceFilter:'', docFocus:'', sel:null, t:{ x:0, y:0, k:1 }, fitted:false };
+/* Document view (v1.10): one source's objects, the objects already on the map that
+   they link to, and the source itself in the middle — so a new document's objects
+   are easy to find and never look scattered, even before they have any links. */
+function showDocumentOnMap(sourceId, note){
+  const s = getSource(sourceId); if (!s) return;
+  mapView.docFocus = sourceId; mapView.sourceFilter = ''; mapView.mode = 'map'; mapView.sel = null; mapView.hidden = {}; mapView.fitted = false;
+  go('graph');
+  // Phones: the map sits below the toolbar, so bring it into view.
+  setTimeout(() => { const c = document.getElementById('mapCanvas'); if (c && window.innerWidth < 760) c.scrollIntoView({ block: 'start' }); }, 60);
+  const n = state.objects.filter(o => (o.source_ids || []).includes(sourceId)).length;
+  toast((note ? note + ' — ' : '') + n + ' object' + (n === 1 ? '' : 's') + ' from “' + (s.title.length > 40 ? s.title.slice(0, 39) + '…' : s.title) + '” on the map');
+}
+function docFocusSets(){
+  const fid = mapView.docFocus;
+  const mine = new Set(state.objects.filter(o => (o.source_ids || []).includes(fid)).map(o => o.id));
+  const near = new Set();
+  semanticRelationships().forEach(r => { if (mine.has(r.from_id) && !mine.has(r.to_id)) near.add(r.to_id); if (mine.has(r.to_id) && !mine.has(r.from_id)) near.add(r.from_id); });
+  const shared = state.objects.filter(o => mine.has(o.id) && (o.source_ids || []).some(id => id !== fid));
+  const others = new Set(shared.flatMap(o => o.source_ids.filter(id => id !== fid && getSource(id))));
+  return { mine, near, shared: shared.length, others: others.size };
+}
 /* Mobile inspector sheet (Task 3): three states — 'collapsed' (52px header
    strip only), 'mid' (~44%, summary + principal actions, map still usable
    above), 'open' (~88%, body scrolls independently). Desktop ignores this
@@ -1679,12 +1769,30 @@ function mapModel(){
   const deg = new Map();
   rels.forEach(r => { deg.set(r.from_id, (deg.get(r.from_id) || 0) + 1); deg.set(r.to_id, (deg.get(r.to_id) || 0) + 1); });
   let objs = state.objects.filter(o => !mapView.hidden[o.type]);
-  if (mapView.sourceFilter) objs = objs.filter(o => (o.source_ids || []).includes(mapView.sourceFilter));
+  if (mapView.docFocus && !getSource(mapView.docFocus)) mapView.docFocus = '';
+  const focus = mapView.docFocus ? docFocusSets() : null;
+  if (focus) objs = objs.filter(o => focus.mine.has(o.id) || focus.near.has(o.id));
+  else if (mapView.sourceFilter) objs = objs.filter(o => (o.source_ids || []).includes(mapView.sourceFilter));
   let capped = 0;
   if (objs.length > MAP_MAX) { capped = objs.length; objs = [...objs].sort((a, b) => (deg.get(b.id) || 0) - (deg.get(a.id) || 0)).slice(0, MAP_MAX); }
   const ids = new Set(objs.map(o => o.id));
-  const nodes = objs.map(o => ({ id:o.id, kind:'object', o, deg:deg.get(o.id) || 0 }));
+  const nodes = objs.map(o => ({ id:o.id, kind:'object', o, deg:deg.get(o.id) || 0, other: !!(focus && !focus.mine.has(o.id)) }));
   const edges = rels.filter(r => ids.has(r.from_id) && ids.has(r.to_id) && r.from_id !== r.to_id).map(r => ({ id:r.id, kind:'rel', a:r.from_id, b:r.to_id, r }));
+  if (focus && !mapView.layers.sources) {
+    const s = getSource(mapView.docFocus), linked = objs.filter(o => focus.mine.has(o.id));
+    if (linked.length) { nodes.push({ id:s.id, kind:'source', s, deg:linked.length, labelled:true }); linked.forEach(o => edges.push({ id:'prov_' + s.id + '_' + o.id, kind:'prov', a:s.id, b:o.id })); }
+    // Other documents that share objects with this one are drawn too, joined to the shared
+    // objects only — that is how a new document connects to what was already on the map.
+    state.sources.forEach(o2 => {
+      if (o2.id === s.id) return;
+      const shared = linked.filter(o => (o.source_ids || []).includes(o2.id));
+      if (!shared.length) return;
+      nodes.push({ id:o2.id, kind:'source', s:o2, deg:shared.length, other:true, labelled:true });
+      shared.forEach(o => edges.push({ id:'prov_' + o2.id + '_' + o.id, kind:'prov', a:o2.id, b:o.id }));
+    });
+  }
+  // In a document view, every object of the document is labelled (there are few of them).
+  if (focus && nodes.length <= 80) nodes.forEach(n => { if (n.kind === 'object' && !n.other) n.labelled = true; });
   if (mapView.layers.sources) {
     state.sources.forEach(s => {
       const linked = objs.filter(o => (o.source_ids || []).includes(s.id));
@@ -1817,7 +1925,11 @@ function mapLabel(nd){
 }
 
 function renderGraphPage(){
-  if (!state.objects.length) { app.innerHTML = '<div class="card"><h2>Knowledge map</h2><p class="muted">No objects yet — the map grows as you capture sources and save what matters in them.</p></div>'; return; }
+  if (!state.objects.length) {
+    app.innerHTML = '<div class="card"><h2>Knowledge map</h2><p class="muted">No objects yet — the map grows as you capture sources and save what matters in them.</p>'
+      + (DEMO ? '<p>Add a document — paste a note, an article or an AI chat, or import a PDF — and Mind Map suggests what in it is worth knowing. You decide what goes on the map.</p><div class="row"><button class="btn" onclick="go(\'capture\')">Add a document</button>' + (demoArticles().length ? '<button class="btn ghost" onclick="demoUseArticle(0)">Try a sample article</button>' : '') + '</div>' : '') + '</div>';
+    return;
+  }
   const modeBar = `<div class="seg" role="tablist"><button data-mode="map" class="${mapView.mode === 'map' ? 'on' : ''}">Whole map</button><button data-mode="focus" class="${mapView.mode === 'focus' ? 'on' : ''}">Focus on one object</button></div>`;
   if (mapView.mode === 'focus') { renderFocusGraph(modeBar); }
   else renderKnowledgeMap(modeBar);
@@ -1858,13 +1970,13 @@ function renderKnowledgeMap(modeBar){
   const nodeSVG = nodes.map(nd => {
     const [x, y] = pos.get(nd.id), r = mapNodeR(nd);
     // Label tiers: at a distance only hubs are labelled; zooming in reveals the rest.
-    const minor = nd.kind !== 'object' ? ' minor tier1' : nd.deg >= 8 ? ' tier3 tier4' : nd.deg >= 4 ? ' tier3' : nd.deg >= 2 ? ' tier2' : ' minor tier1';
+    const minor = nd.labelled ? ' tier3 tier4' : nd.kind !== 'object' ? ' minor tier1' : nd.deg >= 8 ? ' tier3 tier4' : nd.deg >= 4 ? ' tier3' : nd.deg >= 2 ? ' tier2' : ' minor tier1';
     const R = r + 8;
     const reticle = `<g class="reticle mn-sel" fill="none" stroke="#F2EDDF" stroke-width="1.6"><path d="M${-R} ${-R + 6} V${-R} H${-R + 6} M${R - 6} ${-R} H${R} V${-R + 6} M${R} ${R - 6} V${R} H${R - 6} M${-R + 6} ${R} H${-R} V${R - 6}"/></g>`;
     /* Glyph (inside mapShape's .mn-glyph) and label (in the .mn-glyph group
        below) are the only parts dimmed on non-highlighted nodes; .mn-ring,
        .mn-status and .mn-sel stay at full opacity (see styles.css). */
-    return `<g class="mnode ${nd.kind}${minor}" data-id="${esc(nd.id)}" transform="translate(${x.toFixed(1)},${y.toFixed(1)})" tabindex="0" role="button" aria-label="${esc(mapLabel(nd))}"><g class="ns">${mapShape(nd, r)}${reticle}<g class="mn-glyph"><text class="nlabel" y="${(r * (nd.o && nd.o.type === 'claim' ? 1.2 : 1) + 14).toFixed(1)}" text-anchor="middle">${esc(mapLabel(nd))}</text></g></g></g>`;
+    return `<g class="mnode ${nd.kind}${minor}${nd.other ? ' other' : ''}" data-id="${esc(nd.id)}" transform="translate(${x.toFixed(1)},${y.toFixed(1)})" tabindex="0" role="button" aria-label="${esc(mapLabel(nd))}"><g class="ns">${mapShape(nd, r)}${reticle}<g class="mn-glyph"><text class="nlabel" y="${(r * (nd.o && nd.o.type === 'claim' ? 1.2 : 1) + 14).toFixed(1)}" text-anchor="middle">${esc(mapLabel(nd))}</text></g></g></g>`;
   }).join('');
   app.innerHTML = `<div class="card map-card">
     <div class="map-head"><h2>Knowledge map</h2>${modeBar}</div>
@@ -1877,6 +1989,11 @@ function renderKnowledgeMap(modeBar){
       <label class="tog"><input type="checkbox" id="lyExp" ${mapView.layers.explorations ? 'checked' : ''}> Explorations</label>
       <label class="tog"><input type="checkbox" id="lyCtx" ${mapView.layers.contextual ? 'checked' : ''}> Source-context associations</label>
     </div>
+    ${mapView.docFocus && getSource(mapView.docFocus) ? (() => { const f = docFocusSets(); const t = getSource(mapView.docFocus).title;
+      const parts = [];
+      if (f.shared) parts.push(`${f.shared} also in ${f.others === 1 ? 'another document' : f.others + ' other documents'} on your map (shown with ${f.others === 1 ? 'it' : 'them'})`);
+      if (f.near.size) parts.push(`${f.near.size} already on your map that ${f.mine.size === 1 ? 'it links' : 'they link'} to (shown fainter)`);
+      return `<div class="doc-focus"><span>Showing <b>${esc(t.length > 70 ? t.slice(0, 69) + '…' : t)}</b>: ${f.mine.size} object${f.mine.size === 1 ? '' : 's'} from it${parts.length ? ' — ' + parts.join('; ') : ' — nothing else on your map connects to it yet'}.</span> <button class="btn small ghost" id="docFocusOff">Show the whole map</button></div>`; })() : ''}
     <div class="map-types">${typesPresent.map(t => `<button class="tchip${mapView.hidden[t] ? ' off' : ''}" data-type="${t}">${glyphSVG(t, 13)}${t}</button>`).join('')}</div>
     ${capped ? `<p class="muted small">Showing the ${MAP_MAX} most-connected of ${capped} objects. Use search, a source or the type buttons to narrow it, or Focus view for any one object.</p>` : ''}
     <div class="map-wrap">
@@ -2038,12 +2155,13 @@ function wireKnowledgeMap(nodes, edges, pos, byId, bounds){
     const q = normName(s.value); if (!q) return;
     const o = state.objects.find(x => normName(x.name) === q) || state.objects.find(x => (x.aliases || []).some(a => normName(a) === q)) || state.objects.find(x => normName(x.name).includes(q));
     if (!o) { toast('No object called that'); return; }
-    if (!byId.has(o.id)) { mapView.hidden = {}; mapView.sourceFilter = ''; mapView.sel = o.id; mapView.centreNext = true; render(); setTimeout(() => { const s2 = document.getElementById('mapSearch'); if (s2) s2.value = ''; }, 0); return; }
+    if (!byId.has(o.id)) { mapView.hidden = {}; mapView.sourceFilter = ''; mapView.docFocus = ''; mapView.sel = o.id; mapView.centreNext = true; render(); setTimeout(() => { const s2 = document.getElementById('mapSearch'); if (s2) s2.value = ''; }, 0); return; }
     mapSelect(o.id); centreOn(o.id);
   };
   s.addEventListener('keydown', ev => { if (ev.key === 'Enter') find(); });
   s.addEventListener('change', find);
-  document.getElementById('mapSource').addEventListener('change', ev => { mapView.sourceFilter = ev.target.value; render(); });
+  document.getElementById('mapSource').addEventListener('change', ev => { mapView.sourceFilter = ev.target.value; mapView.docFocus = ''; mapView.fitted = false; render(); });
+  const dfo = document.getElementById('docFocusOff'); if (dfo) dfo.addEventListener('click', () => { mapView.docFocus = ''; mapView.fitted = false; render(); });
   document.getElementById('lySources').addEventListener('change', ev => { mapView.layers.sources = ev.target.checked; render(); });
   document.getElementById('lyExp').addEventListener('change', ev => { mapView.layers.explorations = ev.target.checked; render(); });
   document.getElementById('lyCtx').addEventListener('change', ev => { mapView.layers.contextual = ev.target.checked; render(); });
@@ -2089,6 +2207,7 @@ function wireKnowledgeMap(nodes, edges, pos, byId, bounds){
     panel.querySelectorAll('[data-sel]').forEach(a => a.addEventListener('click', ev => { ev.preventDefault(); const t = a.dataset.sel; mapSelect(t); if (!t.startsWith('edge:')) centreOn(t); }));
     panel.querySelectorAll('[data-go]').forEach(a => a.addEventListener('click', ev => { ev.preventDefault(); const [v, k, val] = a.dataset.go.split('|'); go(v, { [k]: val }); }));
     const fb = panel.querySelector('[data-focus]'); if (fb) fb.addEventListener('click', () => { graphFocusId = fb.dataset.focus; mapView.mode = 'focus'; render(); });
+    panel.querySelectorAll('[data-unlink]').forEach(bt => bt.addEventListener('click', () => removeRelationship(bt.dataset.unlink)));
   }
   mapSelect(mapView.sel && (byId.has(mapView.sel) || mapView.sel.startsWith('edge:')) ? mapView.sel : null);
   if (mapView.centreNext && mapView.sel && byId.has(mapView.sel)) centreOn(mapView.sel);
@@ -2113,7 +2232,8 @@ function mapPanelHTML(id, byId, edges){
       ${r.evidence ? `<div class="evidence">“${esc(r.evidence)}”</div>` : '<p class="muted small">No passage recorded for this link.</p>'}
       ${r.reason ? `<p class="small"><b>Why:</b> ${esc(r.reason)}</p>` : ''}
       ${r.source_id ? `<p class="small"><b>From:</b> ${srcLink(r.source_id)}</p>` : r.relation_class === 'user' ? '<p class="small muted">You added this link yourself.</p>' : ''}
-      ${r.relation_class === 'inferred' ? '<p class="muted small">Inferred: the passage supports this reading, but the source does not state the link outright.</p>' : ''}`;
+      ${r.relation_class === 'inferred' ? '<p class="muted small">Inferred: the passage supports this reading, but the source does not state the link outright.</p>' : ''}
+      <p class="mp-actions"><button class="btn small ghost" data-unlink="${esc(r.id)}">Remove this link</button></p>`;
   }
   const nd = byId.get(id);
   if (nd && nd.kind === 'source') {
@@ -2276,7 +2396,27 @@ function download(filename, text, type){
   a.href = URL.createObjectURL(new Blob([text], { type: type || 'text/plain' }));
   a.download = filename; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
-function exportJSON(){ download('mindmap-backup-' + now().slice(0,10) + '.json', JSON.stringify(state, null, 2), 'application/json'); toast('Backup downloaded'); }
+function exportJSON(){ download('mindmap-backup-' + now().slice(0,10) + '.json', JSON.stringify(state, null, 2), 'application/json'); if (DEMO) publicBackupDone(); toast('Backup downloaded'); }
+/* v1.10: remove a link (any link, whoever added it), with Undo. Sync carries the
+   removal like any deletion: it is detected against the last synced copy. */
+function removeRelationship(id){
+  const r = state.relationships.find(x => x.id === id); if (!r) return;
+  state.relationships = state.relationships.filter(x => x !== r);
+  if (mapView.sel === 'edge:' + id) mapView.sel = null;
+  save(); render();
+  const a = getObject(r.from_id), b = getObject(r.to_id);
+  toastAction('Link removed' + (a && b ? ': ' + a.name + ' ' + r.type + ' ' + b.name : ''), 'Undo', () => {
+    if (state.relationships.some(x => x.id === r.id)) return;
+    r.updated_at = now(); state.relationships.push(r); save(); render(); toast('Link restored');
+  });
+}
+function toastAction(msg, label, fn){
+  const t = document.getElementById('toast'); t.innerHTML = ''; t.append(document.createTextNode(msg + ' '));
+  const b = document.createElement('button'); b.type = 'button'; b.className = 'toast-btn'; b.textContent = label;
+  b.addEventListener('click', () => { t.hidden = true; fn(); });
+  t.append(b); t.hidden = false; t.classList.add('has-action');
+  clearTimeout(toastAction.timer); toastAction.timer = setTimeout(() => { t.hidden = true; t.classList.remove('has-action'); }, 7000);
+}
 function exportMarkdown(){
   let md = '# Mind Map — Knowledge Summary\n\nExported ' + fmtDate(now()) + '\n';
   state.objects.forEach(o => {
@@ -2297,7 +2437,7 @@ function restoreBackup(file){
   file.text().then(t => {
     try { const s = JSON.parse(t); if (!s || s.version !== 1 || !Array.isArray(s.objects)) throw new Error('bad file');
       if (!confirm('Restore this backup? It replaces everything currently in Mind Map on this device.')) return;
-      state = s; save(); render(); toast('Backup restored');
+      state = s; save(); if (DEMO) publicBackupDone(); render(); toast('Backup restored');
     } catch(e){ toast('That file does not look like a Mind Map backup'); }
   });
 }
@@ -2361,8 +2501,11 @@ function tourSteps(){
       text:'Paste an AI chat, a note or an article — or import a PDF, read on your own device. Knowledge buried across chats and notes ends up in one place.' },
     p.pending && { title:'Suggestions propose — you decide', target:'.proposal, #app .card', run: () => go('review'),
       text:'Asked for suggestions, Mind Map proposes objects and links, each with its passage and basis. Nothing enters the map until you accept it.' },
-    { title:'That\'s the tour', target:'#mapCanvas', run: mapSel(null),
-      text: DEMO ? 'Explore freely — tap anything on the map, open pages, add your own notes. “Reset demo” in the banner puts everything back.' : 'Tap anything on the map to start. You can take this tour again from Home.' },
+    DEMO ? { title:'Try it with your own document', target:'#mapCanvas', run: mapSel(null),
+      text:'That\'s the tour. Now see it work on something you read: start your own map, add a note, an article, an AI chat or a PDF, and watch what it becomes. The example map stays here — switch back any time from the bar at the top.',
+      action: { label:'Start my own map', fn: () => demoSwitch('own', 'capture') } }
+    : { title:'That\'s the tour', target:'#mapCanvas', run: mapSel(null),
+      text:'Tap anything on the map to start. You can take this tour again from Home.' },
   ];
   return steps.filter(Boolean);
 }
@@ -2380,10 +2523,11 @@ function tourShow(){
   let card = document.getElementById('tourCard');
   if (!card) { card = document.createElement('div'); card.id = 'tourCard'; card.className = 'tour-card'; card.setAttribute('role', 'dialog'); card.setAttribute('aria-live', 'polite'); document.body.appendChild(card); }
   card.innerHTML = `<div class="tour-count">${tourState.i + 1} of ${n}</div><h3>${st.title}</h3><p>${st.text}</p>
-    <div class="tour-btns"><button class="btn small ghost" id="tourClose">Close</button><span>${tourState.i ? '<button class="btn small ghost" id="tourBack">Back</button>' : ''}<button class="btn small" id="tourNext">${tourState.i === n - 1 ? 'Done' : 'Next'}</button></span></div>`;
+    <div class="tour-btns"><button class="btn small ghost" id="tourClose">Close</button><span>${tourState.i ? '<button class="btn small ghost" id="tourBack">Back</button>' : ''}${st.action ? `<button class="btn small ghost" id="tourNext">${tourState.i === n - 1 ? 'Done' : 'Next'}</button><button class="btn small" id="tourAction">${esc(st.action.label)}</button>` : `<button class="btn small" id="tourNext">${tourState.i === n - 1 ? 'Done' : 'Next'}</button>`}</span></div>`;
   document.getElementById('tourClose').addEventListener('click', endTour);
   const back = document.getElementById('tourBack'); if (back) back.addEventListener('click', () => { tourState.i--; tourShow(); });
   document.getElementById('tourNext').addEventListener('click', () => { if (tourState.i === n - 1) endTour(); else { tourState.i++; tourShow(); } });
+  const act = document.getElementById('tourAction'); if (act) act.addEventListener('click', () => { endTour(); st.action.fn(); });
   setTimeout(() => tourPlace(st), 30);
 }
 function tourPlace(st){
@@ -2418,40 +2562,154 @@ function tourPlace(st){
 
 /* Boot: with IndexedDB the data loads asynchronously, so nothing renders until it is in. */
 function boot(){
+  if (DEMO) LS_KEY = demoWs() === 'own' ? DEMO_OWN_KEY : DEMO_SAMPLE_KEY;
   state = load();
-  if (DEMO) { demoBanner(); view = 'graph'; mapView.mode = 'map'; syncTabs(); }
+  if (DEMO) { demoBanner(); view = state.objects.length || demoWs() === 'sample' ? 'graph' : 'capture'; mapView.mode = 'map'; syncTabs(); }
   save(); render();
   if (store.migrated) toast('Your data has moved to this browser\'s larger storage');
-  if (store.seedReplaced) toast('The sample workspace has been updated since your last visit');
+  if (store.seedReplaced) toast('The example map has been updated since your last visit');
   if (DEMO) demoWelcome();
 }
+
+/* ---------- Demo: two workspaces, welcome, banner ---------- */
+function demoSwitch(ws, then){
+  if (!DEMO) return;
+  if (tourState) endTour();
+  closeModal();
+  if (state) bigSet(LS_KEY, JSON.stringify(state));        // keep the map being left
+  try { localStorage.setItem('mindmap.observatory.ws', ws); } catch(e){}
+  LS_KEY = ws === 'own' ? DEMO_OWN_KEY : DEMO_SAMPLE_KEY;
+  state = load();
+  Object.assign(mapView, { sourceFilter:'', docFocus:'', sel:null, hidden:{}, fitted:false, mode:'map' });
+  save(); demoBannerState();
+  go(then || (state.objects.length || ws === 'sample' ? 'graph' : 'capture'));
+}
+function demoStartTour(){ if (demoWs() !== 'sample') demoSwitch('sample', 'graph'); startTour(); }
 function demoBanner(){
   if (document.getElementById('demoBanner')) return;
   const b = document.createElement('div'); b.id = 'demoBanner'; b.className = 'demo-banner';
-  b.innerHTML = '<span><strong>Portfolio demo</strong> — sample data only, running entirely in your browser. Nothing is sent to a server.</span><span class="demo-actions"><button class="btn small ghost" id="demoTourBtn" type="button">Tour</button><button class="btn small" id="resetDemoBtn" type="button">Reset demo</button></span>';
+  b.innerHTML = `<span>Mind Map runs in your browser. ${DEMO_AI ? 'Nothing is sent anywhere unless you ask for AI suggestions.' : 'Nothing is sent to a server.'}</span>
+    <span class="demo-actions"><span class="seg ws-seg" role="tablist" aria-label="Which map"><button type="button" data-ws="own">My map</button><button type="button" data-ws="sample">Example map</button></span><button class="btn small ghost" id="demoTourBtn" type="button">Tour</button><button class="btn small" id="resetDemoBtn" type="button">Reset</button></span>`;
   const tabs = document.getElementById('tabs'); tabs.parentNode.insertBefore(b, tabs);
-  document.getElementById('demoTourBtn').addEventListener('click', () => startTour());
+  b.querySelectorAll('[data-ws]').forEach(x => x.addEventListener('click', () => { if (x.dataset.ws !== demoWs()) demoSwitch(x.dataset.ws); }));
+  document.getElementById('demoTourBtn').addEventListener('click', demoStartTour);
   // An in-page dialog rather than confirm(): some embedded viewers block browser dialogs.
   document.getElementById('resetDemoBtn').addEventListener('click', () => {
-    modalHTML(`<h3 style="margin-top:0">Reset the demo?</h3><p>This restores the original sample workspace. Changes you made in this demo will be lost.</p>
-      <div class="row"><button class="btn" id="resetYes">Reset demo</button><button class="btn ghost" id="resetNo">Cancel</button></div>`);
+    const own = demoWs() === 'own';
+    modalHTML(own ? `<h3 style="margin-top:0">Clear your map?</h3><p>This removes everything you added to <b>My map</b> in this browser, and it cannot be undone. The example map is not affected.</p>
+      ${state.objects.length || state.sources.length ? '<p class="small">To keep a copy, download a backup first — you can restore it later from Home.</p>' : ''}
+      <div class="row"><button class="btn" id="resetYes">Clear my map</button>${state.objects.length || state.sources.length ? '<button class="btn ghost" id="resetBackup">Download a backup first</button>' : ''}<button class="btn ghost" id="resetNo">Cancel</button></div>`
+      : `<h3 style="margin-top:0">Reset the example map?</h3><p>This restores the original example map. Changes you made to it will be lost. Your own map is not affected.</p>
+      <div class="row"><button class="btn" id="resetYes">Reset the example map</button><button class="btn ghost" id="resetNo">Cancel</button></div>`);
     document.getElementById('resetNo').addEventListener('click', closeModal);
+    const rb = document.getElementById('resetBackup'); if (rb) rb.addEventListener('click', () => { exportJSON(); rb.disabled = true; rb.textContent = 'Backup downloaded'; });
     document.getElementById('resetYes').addEventListener('click', async () => {
-      await storageClearAll(); try { localStorage.removeItem('mindmap.observatory.toured'); } catch(e){}
-      location.reload();
+      await storageClearKey(own ? DEMO_OWN_KEY : DEMO_SAMPLE_KEY);
+      state = null; demoSwitch(own ? 'own' : 'sample');
+      toast(own ? 'Your map is empty again' : 'The example map has been reset');
     });
   });
+  demoBannerState();
 }
+function demoBannerState(){ document.querySelectorAll('#demoBanner [data-ws]').forEach(x => x.classList.toggle('on', x.dataset.ws === demoWs())); }
 function demoWelcome(){
-  let seen = false; try { seen = !!localStorage.getItem('mindmap.observatory.toured'); } catch(e){}
+  let seen = false; try { seen = !!localStorage.getItem('mindmap.observatory.welcomed'); } catch(e){}
   if (seen) return;
   modalHTML(`<h2 style="margin-top:0">Mind Map</h2>
     <p>Reading something once leaves you with surface-level knowledge — and what you do learn ends up scattered across chats, notes and documents.</p>
     <p>Mind Map turns what you read into a map you can work on: each idea becomes an object you can open, branch from and connect, with every piece traced to its source — and a place to write <b>your own understanding</b>, kept separate from what the sources say.</p>
-    <p class="muted small">This demo holds a sample researcher's workspace: medicine, law and the history of science, African trade, and climate policy in the EU, the UK and the US — with the threads that connect them.</p>
-    <div class="row"><button class="btn" id="wTour">Take the 2-minute tour</button><button class="btn ghost" id="wSkip">Explore on my own</button></div>`);
-  const done = () => { try { localStorage.setItem('mindmap.observatory.toured', '1'); } catch(e){} closeModal(); };
-  document.getElementById('wTour').addEventListener('click', () => { done(); startTour(); });
-  document.getElementById('wSkip').addEventListener('click', done);
+    <div class="welcome-choices">
+      <div><button class="btn" id="wOwn">Start your own map</button><p class="muted small">Add a note, an article, an AI chat or a PDF — or a sample article — and see what it becomes.</p></div>
+      <div><button class="btn ghost" id="wSample">Explore an example map</button><p class="muted small">A researcher's finished map of science, medicine, law and sustainability policy, with a 2-minute tour.</p></div>
+    </div>
+    ${demoVideoUrl() ? '<p class="small"><a href="#" id="wVideo">Or watch a 90-second video of how it works</a></p>' : ''}`);
+  const done = () => { try { localStorage.setItem('mindmap.observatory.welcomed', '1'); } catch(e){} closeModal(); };
+  document.getElementById('wOwn').addEventListener('click', () => { done(); demoSwitch('own', 'capture'); });
+  document.getElementById('wSample').addEventListener('click', () => { done(); demoSwitch('sample', 'graph'); startTour(); });
+  const v = document.getElementById('wVideo'); if (v) v.addEventListener('click', e => { e.preventDefault(); done(); demoPlayVideo(); });
+}
+function demoVideoUrl(){ return DEMO && typeof window !== 'undefined' && window.DEMO_VIDEO ? String(window.DEMO_VIDEO) : ''; }
+function demoPlayVideo(){
+  const u = demoVideoUrl(); if (!u) return;
+  modalHTML(`<h3 style="margin-top:0">How Mind Map works</h3><video src="${esc(u)}" controls autoplay playsinline style="width:100%;border-radius:8px;background:#000"></video>
+    <div class="row" style="margin-top:10px"><button class="btn small" id="vOwn">Start my own map</button><button class="btn small ghost" id="vClose">Close</button></div>`);
+  document.getElementById('vClose').addEventListener('click', closeModal);
+  document.getElementById('vOwn').addEventListener('click', () => demoSwitch('own', 'capture'));
+}
+
+/* ---------- Demo: sample articles ---------- */
+function demoArticles(){ return DEMO && typeof window !== 'undefined' && Array.isArray(window.DEMO_ARTICLES) ? window.DEMO_ARTICLES : []; }
+function demoFillArticle(i){
+  const a = demoArticles()[i]; if (!a) return;
+  const set = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+  set('capTitle', a.title); set('capText', a.text); set('capPlatform', a.platform || 'Article / book'); if (a.date) set('capDate', a.date);
+  const fs = document.getElementById('capFileStatus'); if (fs) { fs.hidden = false; fs.textContent = 'Sample article filled in. Press “Save source”.'; }
+  const btn = document.getElementById('capSave'); if (btn) btn.scrollIntoView({ block: 'center', behavior: 'smooth' });
+}
+function demoUseArticle(i){ go('capture'); setTimeout(() => demoFillArticle(i), 0); }
+
+/* ---------- Demo: AI suggestions through the relay ----------
+   Only with window.DEMO_AI_URL set and the visitor's agreement. The relay adds the
+   key and the daily limits; every answer is checked here, in the browser, with the
+   same rules the owner's server uses (window.MMValidate, from server/extract.js). */
+const DEMO_AI = DEMO && typeof window !== 'undefined' && window.DEMO_AI_URL ? String(window.DEMO_AI_URL).replace(/\/+$/, '') : '';
+function demoAiChoice(){ return lsGet('mindmap.observatory.ai'); }        // 'ai' | 'rules' | null
+function demoAiAsk(){
+  return new Promise(resolve => {
+    modalHTML(`<h3 style="margin-top:0">Suggestions for this document</h3>
+      <p>Mind Map can ask an AI (Anthropic's Claude) to read your document and suggest objects, claims and links — or use free rule-based suggestions that run in your browser.</p>
+      <p class="small"><b>With AI, your document is sent to Anthropic</b> through Mind Map's relay. Anthropic does not use it to train its models. Please don't send anything private or confidential. Every suggestion is checked against your document here, and nothing goes on your map until you accept it.</p>
+      <p class="muted small">To keep Mind Map free and fair, everyone has a few AI runs a day. A one-way code made from your network address is used to count them and deleted within two days.</p>
+      <label class="small" style="display:block;margin:10px 0"><input type="checkbox" id="aiOk" style="width:auto"> I understand my document will be sent to Anthropic</label>
+      <div class="row"><button class="btn" id="aiYes" disabled>Use AI</button><button class="btn ghost" id="aiNo">Use free rules instead</button></div>`);
+    const ok = document.getElementById('aiOk'), yes = document.getElementById('aiYes');
+    ok.addEventListener('change', () => { yes.disabled = !ok.checked; });
+    yes.addEventListener('click', () => { try { localStorage.setItem('mindmap.observatory.ai', 'ai'); } catch(e){} closeModal(); resolve(true); });
+    document.getElementById('aiNo').addEventListener('click', () => { closeModal(); resolve(false); });
+  });
+}
+const fallbackErr = msg => Object.assign(new Error(msg), { fallback: true });
+async function demoSuggestFor(source){
+  const V = typeof window !== 'undefined' && window.MMValidate;
+  if (!DEMO_AI || !V) throw fallbackErr('AI suggestions are not switched on here yet.');
+  if (demoAiChoice() !== 'ai' && !(await demoAiAsk())) throw fallbackErr('Using the free rules.');
+  const existing = [];
+  state.objects.forEach(o => { if (!['claim','question'].includes(o.type)) existing.push(o.name, ...(o.aliases || [])); });
+  const parts = V.chunks(source.raw_text);
+  const run = uid('run');
+  const merged = { objects: [], claims: [], questions: [], relationships: [], dropped: [] };
+  let tokensIn = 0, tokensOut = 0, usd = 0, model = '';
+  for (let i = 0; i < parts.length; i++) {
+    const known = existing.concat(merged.objects.map(o => o.name));
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 240000);
+    let res, out = null;
+    try {
+      res = await fetch(DEMO_AI + '/suggest', { method:'POST', headers:{ 'content-type':'application/json' }, signal: ctl.signal,
+        body: JSON.stringify({ run, part: i + 1, parts: parts.length, title: (source.title || '') + (parts.length > 1 ? ' (part ' + (i + 1) + ' of ' + parts.length + ')' : ''), platform: source.platform || '', raw_text: parts[i], existing: known.slice(0, 2000) }) });
+      try { out = await res.json(); } catch (e) { out = null; }
+    } catch (e) { throw fallbackErr(e.name === 'AbortError' ? 'The AI took too long to answer.' : 'The AI relay could not be reached.'); }
+    finally { clearTimeout(timer); }
+    if (!res.ok || !out || !out.result) {
+      const code = out && out.code;
+      throw fallbackErr(code === 'limit' ? 'You have used today\'s AI runs.'
+        : code === 'limit_all' ? 'Today\'s AI runs for everyone are used up.'
+        : code === 'budget' ? 'This month\'s AI budget is used up.'
+        : 'AI suggestions are not available right now.');
+    }
+    model = out.model || model;
+    tokensIn += out.tokens_in || 0; tokensOut += out.tokens_out || 0;
+    usd += ((out.tokens_in || 0) * (out.price_in || 0) + (out.tokens_out || 0) * (out.price_out || 0)) / 1e6;
+    const v = V.validate(out.result, source.raw_text, known);
+    const have = new Set(merged.objects.map(o => V.norm(o.name)));
+    v.objects.forEach(o => { if (!have.has(V.norm(o.name))) { merged.objects.push(o); have.add(V.norm(o.name)); } });
+    merged.claims.push(...v.claims); merged.questions.push(...v.questions); merged.relationships.push(...v.relationships); merged.dropped.push(...v.dropped);
+  }
+  const props = suggestionsToProposals(source, Object.assign({}, merged, { provider:'anthropic', model }));
+  supersedePending(source.id);
+  state.proposals.push(...props);
+  source.suggestion_runs = (source.suggestion_runs || []).concat([{ at: now(), by:'ai', provider:'anthropic', provider_label:'Anthropic', model,
+    tokens_in: tokensIn, tokens_out: tokensOut, cost_usd: Math.round(usd * 1e6) / 1e6, proposals: props.length, dropped: merged.dropped }]);
+  touch(source); save();
+  return { proposals: props.length, dropped: merged.dropped.length, cost: usd, label: 'Anthropic · ' + model };
 }
 if (idbAvailable()) storageInitIdb().then(boot); else { storageInitLocal(); boot(); }

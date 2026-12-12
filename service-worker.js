@@ -4,10 +4,10 @@
    a device upload stale data). On activate it removes only Mind Map's own older
    caches ('mindmap-v<N>'), never other caches on the same origin (v1.9, from
    the Observatory build). Error responses are never cached. */
-const CACHE = 'mindmap-observatory-v5';
+const CACHE = 'mindmap-observatory-v6';
 const OWNED_CACHE = /^mindmap-observatory(-v\d+)?$/;
 const SCOPE_PATH = (() => { try { return new URL(self.registration.scope).pathname; } catch (e) { return '/'; } })();
-const SHELL = ['./', './index.html', './fonts.css', './styles.css', './seed.js', './app.js', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png',
+const SHELL = ['./', './index.html', './fonts.css', './styles.css', './seed.js', './articles.js', './mm-validate.js', './app.js', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png',
   './vendor/pdfjs/pdf.min.js', './vendor/pdfjs/pdf.worker.min.js'];  // v1.8: PDF import works offline
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));

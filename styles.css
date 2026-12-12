@@ -262,3 +262,18 @@ body.wide main{max-width:1360px}
 }
 /* v1.9: the file picker button follows the theme instead of the browser's light default */
 input[type=file]::file-selector-button{background:#1d242c;color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:5px 12px;margin-right:10px;font-family:inherit;cursor:pointer}
+/* v1.10 — document view on the map; demo welcome choices and map switch */
+.doc-focus{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin:8px 0;padding:8px 12px;border:1px solid var(--line);border-left:3px solid var(--ivory);border-radius:10px;font-size:.88rem}
+.mnode.other .mn-glyph{opacity:.45}
+.welcome-choices{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:14px 0 6px}
+.welcome-choices .btn{width:100%}
+.welcome-choices p{margin:6px 0 0}
+@media (max-width:520px){.welcome-choices{grid-template-columns:1fr}}
+.demo-banner .ws-seg button{padding:4px 10px;font-size:.8rem;color:var(--ink)}
+.demo-banner .ws-seg button.on{color:#10151a}
+/* v1.10 — removing a link (with Undo), and the backup reminder in the public version */
+.toast.has-action{display:flex;align-items:center;gap:10px;max-width:calc(100vw - 24px);border-radius:14px}
+.toast-btn{background:none;border:1px solid var(--line);color:var(--ivory);border-radius:999px;padding:3px 12px;font:inherit;font-size:.85rem;cursor:pointer;white-space:nowrap}
+.conn-remove{float:right;margin-left:8px}
+.safety-bar{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:space-between;background:#1a2129;color:var(--ink);padding:8px 16px;font-size:14px;border-bottom:1px solid var(--line);border-left:3px solid var(--ivory)}
+.safety-bar .row{margin:0}

@@ -2,7 +2,7 @@
 
 **A workspace for understanding what you read — not just collecting it.**
 
-**[Try the interactive demo →](https://axiom-aa.github.io/mind-map-demo/)** — runs entirely in your browser, with a sample researcher's workspace. No sign-up, nothing sent anywhere.
+**[Open Mind Map →](https://axiom-aa.github.io/mind-map-demo/)** — runs in your browser. Start your own map from a note, an article, an AI chat or a PDF, or explore an example map. No sign-up.
 
 ![The knowledge map](map.png)
 
@@ -23,7 +23,7 @@ Mind Map turns what you read — AI conversations, notes, articles, PDFs — int
 - **Claims are not facts.** A claim keeps who made it and their original wording, and stays unverified until you mark it otherwise — including claims made by an AI.
 - **The knowledge map** shows all of it at once: topics as clusters, the cross-topic ideas that bridge them, contradictions in red, branches you explored, and — on request — the sources behind everything.
 
-The demo holds a sample researcher's workspace: the history of science (Marie Curie), medicine (Semmelweis and childbed fever), law (*Donoghue v Stevenson* and the 2024 *Finch* climate case), trade policy (the African Continental Free Trade Area) and sustainability policy in the EU, the UK and the US — the carbon border taxes, the net-zero laws, the US policy reversal — including what Europe's carbon border tax means for African exporters. Contested positions appear as claims attributed to whoever holds them, side by side. Take the two-minute tour from the welcome card.
+Mind Map has two maps here. **My map** starts empty: add a note, an article, an AI chat or a PDF (or one of two sample articles), review the suggestions, and see your document on the map — its objects gathered around it, and joined to anything already on your map. The **Example map** holds a researcher's finished workspace: the history of science (Marie Curie), medicine (Semmelweis and childbed fever), law (*Donoghue v Stevenson* and the 2024 *Finch* climate case), trade policy (the African Continental Free Trade Area) and sustainability policy in the EU, the UK and the US — the carbon border taxes, the net-zero laws, the US policy reversal — including what Europe's carbon border tax means for African exporters. Contested positions appear as claims attributed to whoever holds them, side by side. Take the two-minute tour from the welcome card.
 
 ## The design — Observatory
 
@@ -39,22 +39,22 @@ A dark "observatory" interface with research-tool precision. Every object type h
 
 ## How AI is used — on request, cheaply, and checked
 
-AI suggestions run only when asked for, through the owner's own server (never from the browser), with the API key held on the server. The model must answer in a fixed structure, and every suggestion is then checked against the source text: a quote that isn't in the source is dropped or downgraded, a link marked "stated" must quote a sentence that names both ends, offers and instructions are not treated as claims, and a reversed relationship ("A is the father of B" filed as B father-of A) is turned round. Everything dropped is recorded with the reason. The provider can be switched in the app (Anthropic or Google), and spending has a monthly cap — a typical run costs a fraction of a cent.
+AI suggestions run only when asked for. In the owner's own copy they go through the owner's server, which holds the API key. In this public version they go through a small relay (a Cloudflare Worker) that holds the key, limits each visitor to a few runs a day, and sits under a $1-a-month spending cap; the visitor is asked first, and can use the free rule-based suggestions instead. The model must answer in a fixed structure, and every suggestion is then checked against the source text: a quote that isn't in the source is dropped or downgraded, a link marked "stated" must quote a sentence that names both ends, offers and instructions are not treated as claims, and a reversed relationship ("A is the father of B" filed as B father-of A) is turned round. Everything dropped is recorded with the reason. In the public version these checks run in the visitor's browser, using the server's own checking code. The provider can be switched in the app (Anthropic or Google), and spending has a monthly cap — a typical run costs a fraction of a cent.
 
 ## Engineering
 
 - **Front end:** a single-file progressive web app (plain JavaScript, no framework, no build step), installable on phone and desktop, working offline. Storage in IndexedDB; PDF text extraction on the device with Mozilla's pdf.js; the map is hand-built SVG with a deterministic force layout.
 - **Server:** a zero-dependency Node.js server (standard library only) for sync and AI suggestions, running in Docker on a home server over a private network.
 - **Sync:** a three-way merge between devices, so edits made on two devices are combined rather than overwritten.
-- **Testing:** Node harnesses for extraction (seven fixed fixtures), QC, sync, AI validation and the service worker, plus Chrome-driven browser checks for storage, PDF import, the map and this demo.
+- **Testing:** Node harnesses for extraction (seven fixed fixtures), QC, sync, AI validation and the service worker, plus Chrome-driven browser checks for storage, PDF import, the map and this public version.
 
 **A bug worth telling.** Release testing on real devices found that an object created on one device could vanish after syncing. The cause was the service worker caching the sync server's answers, so a device could merge against an out-of-date copy and upload it over newer data. The fix had two layers: the service worker never caches sync or AI requests, and every upload states which server version it was based on — the server refuses a stale upload (HTTP 409) and the device syncs again. The fix was verified in a seven-step test across phone, laptop and a server reboot before release.
 
 ## What's in this repository
 
-This is the public demo: the app's front end with demo mode switched on (`window.MINDMAP_DEMO`) and a sample workspace in `seed.js`. Sync and AI are switched off in the code; the demo keeps its data under its own names in your browser, and "Reset demo" restores the sample. The sync/AI server and any real data are not part of this repository.
+This is the public version of Mind Map: the app's front end in its public mode (`window.MINDMAP_DEMO` in the code), the example map in `seed.js`, two sample articles in `articles.js`, and the AI answer checker in `mm-validate.js` (generated from the server's checking code). Sync is switched off. Nothing you add leaves your browser unless you choose AI suggestions; then the document goes to Anthropic through the relay named in `index.html` (`window.DEMO_AI_URL`), and Anthropic does not train on it. Your map and the example map are kept under their own names in your browser, with no account yet — the app reminds you to install it and download a backup; "Reset" clears the map you are on. The owner's server, the relay's key and any real data are not part of this repository.
 
-All sample sources were written for the demo, except a short extract from Lord Atkin's 1932 speech in *Donoghue v Stevenson*. The researcher's notes, understanding and stances are fictional sample content; facts in them were checked against published sources in December 2026, and the further-reading entries are real works. pdf.js is © Mozilla, Apache-2.0 (`vendor/pdfjs/LICENSE`). Newsreader and IBM Plex are under the SIL Open Font License (`vendor/fonts/`).
+All example sources and both sample articles were written for Mind Map, except a short extract from Lord Atkin's 1932 speech in *Donoghue v Stevenson*. The researcher's notes, understanding and stances are fictional sample content; facts in them were checked against published sources in December 2026, and the further-reading entries are real works. pdf.js is © Mozilla, Apache-2.0 (`vendor/pdfjs/LICENSE`). Newsreader and IBM Plex are under the SIL Open Font License (`vendor/fonts/`).
 
 ## My role
 

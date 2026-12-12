@@ -3,8 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Mind Map — interactive demo</title>
-<meta name="description" content="Mind Map — an interactive demo of a knowledge-first workspace: a sample researcher's map of medicine, law, science history, African history and trade policy, with every idea traced to its source. Runs entirely in your browser.">
+<title>Mind Map — map what you read</title>
+<meta name="description" content="Mind Map turns what you read — notes, articles, AI chats and PDFs — into a map of ideas you can open, branch from and connect, with every idea traced to its source. Runs in your browser.">
 <meta name="theme-color" content="#0B0F14">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
@@ -45,8 +45,12 @@
 <div id="modal" class="modal" hidden><div class="modal-card" id="modalCard"></div></div>
 <div id="toast" class="toast" hidden></div>
 
-<script>window.MINDMAP_DEMO = true;</script>
+<script>window.MINDMAP_DEMO = true;
+window.DEMO_AI_URL = "https://mind-map-demo-ai.austinagg98.workers.dev";
+window.DEMO_VIDEO = "";</script>
 <script src="seed.js"></script>
+<script src="articles.js"></script>
+<script src="mm-validate.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
