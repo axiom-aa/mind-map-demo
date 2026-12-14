@@ -2641,7 +2641,7 @@ function demoWelcome(){
       <div><button class="btn" id="wOwn">Start your own map</button><p class="muted small">Add a note, an article, an AI chat or a PDF — or a sample article — and see what it becomes.</p></div>
       <div><button class="btn ghost" id="wSample">Explore an example map</button><p class="muted small">A researcher's finished map of science, medicine, law and sustainability policy, with a 2-minute tour.</p></div>
     </div>
-    ${demoVideoUrl() ? '<p class="small"><a href="#" id="wVideo">Or watch a 90-second video of how it works</a></p>' : ''}`);
+    ${demoVideoUrl() ? '<p class="small"><a href="#" id="wVideo">Or watch a short video of how it works</a></p>' : ''}`);
   const done = () => { try { localStorage.setItem('mindmap.observatory.welcomed', '1'); } catch(e){} closeModal(); };
   document.getElementById('wOwn').addEventListener('click', () => { done(); demoSwitch('own', 'capture'); });
   document.getElementById('wSample').addEventListener('click', () => { done(); demoSwitch('sample', 'graph'); startTour(); });
