@@ -6,6 +6,8 @@
 
 ![The knowledge map](map.png)
 
+**[Watch the 73-second video](mind-map-video.MP4)** — from surface reading to deep understanding: the example map, claims kept apart from facts, and your own document becoming knowledge checked against its source.
+
 ## The problem
 
 Reading something once gives you surface-level knowledge. You meet a concept, an event or an argument, nod along, and move on, and a week later you can't say how it connects to anything else, what the strongest counterpoint was, or where you read it.
