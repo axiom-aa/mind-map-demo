@@ -1221,8 +1221,14 @@ function renderReview(){
     const srcs = [...new Set(pending.map(p => p.source_id).filter(Boolean))];
     if (srcs.length === 1 && getSource(srcs[0])) showDocumentOnMap(srcs[0], 'All suggestions accepted');
     else { render(); toast('All proposals accepted'); }
+    srcs.forEach(id => reviewAccepted.delete(id));
   });
-  document.getElementById('rejectAll').addEventListener('click', () => { pending.forEach(p => { p.status = 'rejected'; p.updated_at = now(); }); save(); render(); });
+  document.getElementById('rejectAll').addEventListener('click', () => {
+    pending.forEach(p => { p.status = 'rejected'; p.updated_at = now(); }); save();
+    const srcs = [...new Set(pending.map(p => p.source_id).filter(Boolean))];
+    if (srcs.length === 1 && reviewDoneFor(srcs[0])) return;
+    render();
+  });
 }
 function wireBatch(list){
   const b = document.getElementById('batchSuggest'); if (!b) return;
@@ -1256,11 +1262,24 @@ function applyProposal(p){
 }
 function decideProposal(id, accept){
   const p = state.proposals.find(x => x.id === id); if (!p) return;
-  if (accept) applyProposal(p); else { p.status = 'rejected'; p.updated_at = now(); }
+  if (accept) { applyProposal(p); if (p.source_id) reviewAccepted.add(p.source_id); } else { p.status = 'rejected'; p.updated_at = now(); }
   save();
-  // The last suggestion decided: show what came from that source on the map.
-  if (accept && p.source_id && getSource(p.source_id) && !state.proposals.some(x => x.status === 'pending')) { showDocumentOnMap(p.source_id, 'Review done'); return; }
+  if (reviewDoneFor(p.source_id)) return;
   render();
+}
+/* v1.10: once every suggestion from a source has been decided — by Accept all, one by
+   one, or ending with a reject — open the map on that source if anything from it was
+   accepted during this review. Suggestions still waiting from other sources stay in
+   the queue. */
+const reviewAccepted = new Set();
+function reviewDoneFor(sourceId){
+  if (!sourceId || !getSource(sourceId) || !reviewAccepted.has(sourceId)) return false;
+  if (state.proposals.some(x => x.status === 'pending' && x.source_id === sourceId)) return false;
+  if (!state.objects.some(o => (o.source_ids || []).includes(sourceId))) return false;
+  reviewAccepted.delete(sourceId);
+  const left = state.proposals.filter(x => x.status === 'pending').length;
+  showDocumentOnMap(sourceId, left ? 'Review done for this source (' + left + ' still to review from others)' : 'Review done');
+  return true;
 }
 
 function renderLibrary(){
