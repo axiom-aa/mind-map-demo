@@ -1,0 +1,4 @@
+# Third-party code and embedded font data are not hand-written source;
+# keep them out of the language statistics.
+vendor/** linguist-vendored
+fonts.css linguist-generated
